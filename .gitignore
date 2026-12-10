@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.pyi.d/
+
+# Environment — never commit secrets
+.env
+.env.*
+!.env.example
+
+# Docker volumes (local dev data)
+.docker/
+
+# IDE
+.vscode/settings.json
+.idea/
