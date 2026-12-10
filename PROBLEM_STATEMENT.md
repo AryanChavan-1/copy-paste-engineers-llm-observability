@@ -1,20 +1,20 @@
-# Track 4 Challenge: Observability for AI (Agent + MCP + LLM Stack)
+# Track 4 Challenge: Observability for AI (Agent + MCP + Customer Support LLM Stack)
 
 ## Context
-You are given a working AI assistant (`demo-app`) with a RAG pipeline, a local MCP tool server, and an empty Grafana LGTM stack (`Grafana`, `Prometheus`, `Tempo`, `Loki`, `OpenTelemetry Collector`).
+You are given a working AI-powered customer support assistant (`demo-app`) with a RAG knowledge base, prompt templates, a local MCP tool server, and an empty Grafana LGTM stack (`Grafana`, `Prometheus`, `Tempo`, `Loki`, `OpenTelemetry Collector`).
 
 Right now, you have zero visibility:
 - Only `/ask` emits a single minimal starter span.
-- `/rag` and `/agent` (including MCP tool calls) have no cross-boundary tracing, Prometheus metrics, or Loki log correlation.
+- `/rag` and `/agent` (covering retrieval, prompt construction, model inference, and MCP tool execution) have no cross-boundary tracing, Prometheus metrics, or Loki log correlation.
 - Grafana has no dashboards or alert rules.
-- The app contains hidden issues: slow RAG retrieval, `429` bursts, runaway MCP tool retry loops, PII in user prompts, HTTP 200 silent hallucinations, and a bad `v2` prompt regression.
+- The app contains hidden issues: slow RAG retrieval, poor retrieval quality (empty or off-topic docs causing inconsistent answers), `429` bursts, runaway MCP tool retry loops, PII in user prompts, HTTP 200 silent hallucinations, and a bad `v2` prompt regression.
 
 AI coding tools are allowed, so we expect real engineering depth, clean telemetry tradeoffs, and live verification at the judging table.
 
 ## Mandatory Deliverables (3 to 4 Hours Target)
 
 1. **Cross-Boundary OTel Instrumentation & PII Guardrails:**
-   - Instrument `/rag`, `/agent`, and MCP tool calls using OpenTelemetry `gen_ai.*` semantic conventions so an entire request (`API -> RAG/Agent -> MCP tool -> LLM`) renders as one connected Tempo waterfall.
+   - Instrument retrieval, prompt construction, model inference, and MCP tool execution across `/rag` and `/agent` using OpenTelemetry (`gen_ai.*` semantic conventions — via raw OTel SDK, `sdk/llm_obs`, or optional **OpenLLMetry** / **OpenLIT**) so an entire request (`API -> Retrieval -> Prompt -> MCP tool -> LLM`) renders as one connected Tempo waterfall.
    - Redact PII (emails, phone numbers, PAN/IDs) before spans or logs reach Tempo and Loki. Judges will query Loki and Tempo directly to verify zero raw PII leaks.
 
 2. **Bounded-Cardinality Metrics & Exemplars (Prometheus):**
