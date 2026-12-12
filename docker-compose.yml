@@ -1,66 +1,25 @@
 services:
-  clickhouse:
-    image: clickhouse/clickhouse-server:24.3
-    ports:
-      - "8123:8123"   # HTTP interface
-      - "9000:9000"   # Native TCP
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
-      - ./docker/clickhouse/init:/docker-entrypoint-initdb.d
-    environment:
-      CLICKHOUSE_DB: llm_obs
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-    healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.102.0
-    ports:
-      - "4317:4317"   # OTLP gRPC receiver
-      - "4318:4318"   # OTLP HTTP receiver
-      - "8888:8888"   # Collector self-metrics (Prometheus)
-    volumes:
-      - ./docker/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml
-    depends_on:
-      clickhouse:
-        condition: service_healthy
-
-  grafana:
-    image: grafana/grafana:10.4.2
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    mem_limit: 1g
     ports:
       - "3000:3000"
+      - "4317:4317"
+      - "4318:4318"
     volumes:
-      - grafana_data:/var/lib/grafana
-      - ./dashboards/provisioning:/etc/grafana/provisioning
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
-    depends_on:
-      - clickhouse
+      - ./docker/otel-lgtm/otelcol-config.yaml:/otel-lgtm/otelcol-config.yaml
+      - ./dashboards/provisioning/datasources:/otel-lgtm/grafana/conf/provisioning/datasources
 
-  query-api:
+  demo-app:
     build:
-      context: ./query_api
+      context: ./demo
       dockerfile: Dockerfile
+    mem_limit: 256m
     ports:
       - "8000:8000"
     environment:
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_PORT: "8123"
-      CLICKHOUSE_DB: llm_obs
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ""
+      LLM_MODE: mock
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
     depends_on:
-      clickhouse:
-        condition: service_healthy
-
-volumes:
-  clickhouse_data:
-  grafana_data:
+      - otel-lgtm
