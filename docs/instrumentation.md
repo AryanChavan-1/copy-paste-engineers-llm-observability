@@ -1,143 +1,231 @@
 # Instrumentation Guide
 
-Add LLM observability to any LangChain or LangGraph app in three lines.
+Add LLM observability to your LangChain applications using the project's instrumentation SDK and OpenTelemetry.
+
+## Prerequisites
+
+- Python 3.11 or later.
+- Project dependencies installed using `uv`.
+- The local Grafana observability stack running.
+
+From the repository root:
+
+```bash
+uv sync
+docker compose up --build
+```
 
 ## Quick Start
 
-### 1. Install the SDK
+### 1. Import the SDK
 
-```bash
-pip install llm-obs-sdk
-# or with uv:
-uv add llm-obs-sdk
-```
-
-### 2. Instrument your app
+The SDK is part of this repository. Run your application from the project environment rather than installing a separately published package.
 
 ```python
 from llm_obs import configure, LlmObsCallbackHandler
-
-# Call once at startup — sets up a batched OTLP exporter (non-blocking)
-tracer = configure(
-    service_name="my-app",
-    otlp_endpoint="http://localhost:4317",   # your OTel Collector
-)
-
-# Attach a handler to any chain or LLM call
-handler = LlmObsCallbackHandler(
-    tracer=tracer,
-    route="/chat",          # logical route/endpoint name (optional)
-    redact_content=False,   # set True to suppress prompt/completion storage
-)
-
-# Pass it via LangChain's callbacks config
-answer = chain.invoke({"question": "..."}, config={"callbacks": [handler]})
 ```
 
-That's it. Every LLM call, chain step, and tool execution now emits an OTel span.
+### 2. Configure the tracer
+
+Call `configure()` once during application startup.
+
+```python
+tracer = configure(
+    service_name="my-app",
+    otlp_endpoint="http://localhost:4317",
+)
+```
+
+The tracer uses an OpenTelemetry batch span processor to export telemetry through OTLP.
+
+### 3. Attach the callback handler
+
+```python
+handler = LlmObsCallbackHandler(
+    tracer=tracer,
+    route="/chat",
+    redact_content=False,
+)
+```
+
+Pass the handler through LangChain's callback configuration:
+
+```python
+answer = chain.invoke(
+    {"question": "What is LLM observability?"},
+    config={"callbacks": [handler]},
+)
+```
+
+That's it. Supported LLM calls, chain steps, and tool executions emit OpenTelemetry spans.
 
 ---
 
 ## What Gets Captured
 
-| Attribute | Description |
-|---|---|
-| `gen_ai.system` | Provider (`openai`, `anthropic`, `google`, …) |
-| `gen_ai.request.model` | Model name (`gpt-4o`, `claude-3-5-sonnet-…`) |
-| `gen_ai.usage.input_tokens` | Prompt token count |
-| `gen_ai.usage.output_tokens` | Completion token count |
-| `llm_obs.cost_usd` | Computed cost in USD |
-| `llm_obs.latency_ms` | Wall-clock time for the LLM call |
-| `llm_obs.route` | Your endpoint/route label |
-| `llm_obs.prompt` | Raw prompt text (redactable) |
-| `llm_obs.completion` | Raw completion text (redactable) |
-| `llm_obs.retrieved_context` | RAG documents (captured automatically) |
+The SDK records available information about application execution, including:
 
-Chain steps appear as parent spans; LLM calls and tool calls are children — giving you full traces.
+| Attribute                    | Description                                     |
+| ---------------------------- | ----------------------------------------------- |
+| `gen_ai.system`              | Detected model provider                         |
+| `gen_ai.request.model`       | Model name                                      |
+| `gen_ai.usage.input_tokens`  | Input token count                               |
+| `gen_ai.usage.output_tokens` | Output token count                              |
+| `llm_obs.cost_usd`           | Estimated cost in USD when pricing is available |
+| `llm_obs.latency_ms`         | LLM call latency                                |
+| `llm_obs.route`              | Application route or logical endpoint           |
+| `llm_obs.prompt`             | Prompt content, subject to redaction            |
+| `llm_obs.completion`         | Completion content, subject to redaction        |
+| `llm_obs.retrieved_context`  | Retrieved context when available                |
+
+Actual attributes depend on the provider and information exposed by the application.
+
+Chain steps can appear as parent spans, with LLM calls and tool executions represented as child spans.
 
 ---
 
 ## Configuration
 
+You can configure the tracer and callback handler as follows:
+
 ```python
 tracer = configure(
-    service_name="my-app",          # appears as ServiceName in ClickHouse
-    otlp_endpoint="http://...:4317",
+    service_name="my-app",
+    otlp_endpoint="http://localhost:4317",
 )
 
 handler = LlmObsCallbackHandler(
     tracer=tracer,
     route="/api/chat",
-    redact_content=True,    # strips prompt + completion from spans
+    redact_content=True,
 )
 ```
 
-All config also reads from environment variables via any OTel SDK env var
-(`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, etc.).
+The `service_name` identifies your application in telemetry.
+
+The `otlp_endpoint` specifies the OpenTelemetry Collector endpoint.
+
+The `route` parameter provides a logical label for grouping application operations.
 
 ---
 
-## PII & Redaction
+## PII and Content Redaction
 
-Prompts and retrieved context may contain PII. Set `redact_content=True` on
-`LlmObsCallbackHandler` to exclude all text fields from spans. Token counts,
-cost, and latency are still captured.
+Prompts and retrieved context may contain sensitive information.
+
+Set `redact_content=True` to exclude supported prompt and completion text fields from spans.
 
 ```python
-handler = LlmObsCallbackHandler(tracer=tracer, redact_content=True)
+handler = LlmObsCallbackHandler(
+    tracer=tracer,
+    redact_content=True,
+)
 ```
 
-You can also pass different handlers per route — redacting on sensitive routes
-while keeping full content on internal ones.
+Token usage, latency, and available cost information can still be recorded.
+
+Use appropriate redaction settings when instrumenting applications that handle sensitive data.
 
 ---
 
 ## Span Export Architecture
 
-```
-Your LangChain app
-      │  (callback handler emits spans synchronously into the SDK buffer)
-      ▼
-OTel BatchSpanProcessor  (async, non-blocking — does not slow your app)
-      │
-      ▼  OTLP/gRPC
-OTel Collector (localhost:4317)
-      │
-      ▼
-ClickHouse  →  llm_spans_mv  →  llm_spans table
-      │
-      ▼
-Grafana dashboards
+The telemetry export flow is:
+
+```text
+Your LangChain application
+        |
+        v
+LlmObsCallbackHandler
+        |
+        v
+OpenTelemetry TracerProvider
+        |
+        v
+BatchSpanProcessor
+        |
+        v
+OTLP Export
+        |
+        v
+Grafana OTel LGTM Collector
+        |
+        v
+Tempo / Prometheus / Loki
+        |
+        v
+Grafana
 ```
 
-The export path is fully async. Your request latency is not affected.
+The SDK uses a batch span processor so spans are exported asynchronously rather than requiring a synchronous export for every operation.
+
+The tracer also registers shutdown cleanup to flush pending spans and shut down the provider when the application exits.
 
 ---
 
-## Pricing Table
+## Pricing and Token Usage
 
-The SDK computes cost at export time using a built-in pricing table. Supported models:
+The SDK extracts token usage from supported LangChain response metadata, including:
 
-- **OpenAI:** `gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`, `gpt-4`, `gpt-3.5-turbo`
-- **Anthropic:** `claude-3-5-sonnet-*`, `claude-3-5-haiku-*`, `claude-3-opus-*`, `claude-sonnet-4-6`, and more
-- **Google:** `gemini-1.5-pro`, `gemini-1.5-flash`, `gemini-1.0-pro`
+- `llm_output` usage information.
+- `AIMessage.usage_metadata`.
 
-If your model isn't listed, `cost_usd` will be `NULL` in ClickHouse. Add it to
-`sdk/llm_obs/pricing.py` and `docker/clickhouse/init/03_pricing.sql`.
+It calculates estimated model costs using the built-in pricing table in:
+
+```text
+sdk/llm_obs/pricing.py
+```
+
+Supported pricing entries include models from OpenAI, Anthropic, and Google.
+
+Mock, demo, and Ollama models use a zero-cost fallback.
+
+For models without a matching pricing entry, cost is unavailable rather than being guessed.
+
+To add or update model pricing, modify the SDK pricing table and its associated tests.
 
 ---
 
-## Demo App
+## Running the Demo
+
+Start the local stack:
 
 ```bash
-# Simulate traffic (no API key required):
-uv run python demo/demo/simulate.py --spans 500 --routes 5
-
-# Real OpenAI calls:
-OPENAI_API_KEY=sk-... uv run python demo/demo/app.py
-
-# RAG demo with context capture:
-OPENAI_API_KEY=sk-... uv run python demo/demo/rag_demo.py
+docker compose up --build
 ```
 
-Then open Grafana at **http://localhost:3000** (admin / admin).
+Generate synthetic traffic when using the traffic simulator:
+
+```bash
+uv run python demo/demo/simulate.py --spans 500 --routes 5
+```
+
+For interactive demo functionality, configure the required API keys in your environment.
+
+Then open Grafana:
+
+http://localhost:3000
+
+---
+
+## Grafana MCP Integration
+
+The project also supports the Grafana MCP server (`mcp-grafana`).
+
+Teams are expected to configure their MCP-compatible client to connect to their local Grafana instance:
+
+```text
+http://localhost:3000
+```
+
+The Grafana stack must be running before connecting the MCP server.
+
+For setup instructions, refer to the official [Grafana MCP repository](https://github.com/grafana/mcp-grafana).
+
+---
+
+## Further Reading
+
+- [Project README](../README.md)
+- [Demo Guide](demo-guide.md)
+- [Problem Statement](../PROBLEM_STATEMENT.md)

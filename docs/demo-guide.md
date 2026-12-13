@@ -1,45 +1,112 @@
 # Demo Guide
 
-Use this short flow when showing the project to other people.
+This guide walks through running the LLM Observability Starter Kit locally and exploring telemetry in Grafana.
 
-## 1. Start the stack
+## 1. Prerequisites
+
+Make sure you have:
+
+- Docker Desktop installed and running.
+- Python 3.11 or later.
+- `uv` installed.
+- The repository cloned locally.
+
+## 2. Configure the environment
+
+From the project root, copy the example environment file:
 
 ```bash
-docker compose up -d
+cp .env.example .env
 ```
 
-Wait a few seconds for ClickHouse, Grafana, and the query API to finish starting.
+Review `.env` and configure any required values for your environment.
 
-## 2. Generate sample traffic
+## 3. Start the stack
+
+Run:
+
+```bash
+docker compose up --build
+```
+
+This starts the lightweight Grafana observability stack and the demo application.
+
+Wait for the containers to initialize.
+
+## 4. Open Grafana
+
+Visit:
+
+http://localhost:3000
+
+Use the credentials configured by the local Grafana setup.
+
+Grafana provides the interface for exploring telemetry and visualizing application behavior.
+
+## 5. Generate sample traffic
+
+Use the demo application to generate LLM-related activity.
+
+You can also use the traffic simulator if it is available in your checkout:
 
 ```bash
 uv run python demo/demo/simulate.py --spans 300 --routes 5
 ```
 
-This creates synthetic LLM traces without needing an API key.
+The simulator generates synthetic telemetry without requiring an external LLM API key.
 
-## 3. Open the dashboards
+## 6. Explore observability data
 
-- Grafana: http://localhost:3000
-  - Username: admin
-  - Password: admin
-- Query API docs: http://localhost:8000/docs
+In Grafana, explore the telemetry collected from the demo application.
 
-## 4. Walk through the story
+Focus on:
 
-Explain the flow:
+- **Traces:** Follow application execution and inspect individual operations.
+- **Latency:** Understand how long requests and operations take.
+- **Token usage:** Inspect available model usage attributes.
+- **Errors:** Investigate failed operations and exceptions.
+- **Logs and metrics:** Correlate application behavior with the available telemetry.
 
-1. An app emits LLM spans.
-2. The OpenTelemetry collector forwards them to ClickHouse.
-3. The query API exposes cost, latency, usage, error, and overview metrics.
-4. Grafana turns that data into dashboards and alerts.
+The exact data visible depends on which telemetry the demo application generates.
 
-## 5. Optional: run the interactive demo app
+## 7. Understand the architecture
 
-If you want a live app example, set an OpenAI API key and run:
+The local setup uses the following flow:
 
-```bash
-uv run python demo/demo/app.py
+1. The demo application generates telemetry.
+2. The instrumentation SDK creates OpenTelemetry spans.
+3. OTLP sends telemetry to the OpenTelemetry Collector.
+4. The Grafana LGTM stack processes and stores the telemetry.
+5. Grafana provides the interface for exploring traces, metrics, and logs.
+
+The stack uses `grafana/otel-lgtm`, which provides Grafana, Tempo, Loki, Prometheus, and an OpenTelemetry Collector.
+
+## 8. Optional: Grafana MCP integration
+
+The project also supports integration with the Grafana MCP server (`mcp-grafana`).
+
+Teams are expected to configure their MCP-compatible client to connect to the local Grafana instance:
+
+```text
+http://localhost:3000
 ```
 
-Then trigger a few requests and watch the traces appear in Grafana.
+Start the observability stack before configuring the MCP server.
+
+For installation, authentication, and client setup, refer to the official [Grafana MCP repository](https://github.com/grafana/mcp-grafana).
+
+## 9. Stop the stack
+
+When you finish the demo, stop the containers:
+
+```bash
+docker compose down
+```
+
+To remove the stack's persistent volumes as well:
+
+```bash
+docker compose down -v
+```
+
+**Note:** The second command deletes persistent local telemetry data. Use it only when you want a clean reset.
