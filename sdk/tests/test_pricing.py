@@ -36,3 +36,11 @@ def test_mini_cheaper_than_full() -> None:
     mini = compute_cost("gpt-4o-mini", 100_000, 100_000)
     assert full is not None and mini is not None
     assert mini < full
+
+def test_mock_demo_and_ollama_models_have_zero_cost() -> None:
+    assert compute_cost("mock-model", 1000, 1000) == 0.0
+    assert compute_cost("demo-model", 1000, 1000) == 0.0
+    assert compute_cost("ollama/llama3", 1000, 1000) == 0.0
+
+def test_unknown_model_still_returns_none() -> None:
+    assert compute_cost("unknown-provider-model", 100, 100) is None

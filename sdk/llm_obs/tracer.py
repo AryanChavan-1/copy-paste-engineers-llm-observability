@@ -1,12 +1,23 @@
+
 """OTel TracerProvider setup for LLM observability."""
 
 from __future__ import annotations
+
+import atexit
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+
+def _shutdown_provider(provider: TracerProvider) -> None:
+    """Flush pending spans and shut down the provider on process exit."""
+    try:
+        provider.force_flush()
+    finally:
+        provider.shutdown()
 
 
 def configure(
@@ -25,4 +36,9 @@ def configure(
     provider.add_span_processor(BatchSpanProcessor(exporter))
 
     trace.set_tracer_provider(provider)
-    return trace.get_tracer("llm_obs", schema_url="https://opentelemetry.io/schemas/1.24.0")
+    atexit.register(_shutdown_provider, provider)
+
+    return trace.get_tracer(
+        "llm_obs",
+        schema_url="https://opentelemetry.io/schemas/1.24.0",
+    )

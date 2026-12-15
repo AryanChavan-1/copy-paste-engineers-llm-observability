@@ -37,18 +37,29 @@ _PRICING: dict[str, dict[str, float]] = {
 }
 
 
+
 def compute_cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
     """Return cost in USD, or None if the model is not in the pricing table."""
     pricing = _PRICING.get(model)
+
     if pricing is None:
-        # Fallback: prefix match for snapshot-versioned names like gpt-4o-2024-*
+        # Fallback: prefix match for snapshot-versioned model names.
         for key, val in _PRICING.items():
             if model.startswith(key):
                 pricing = val
                 break
+
     if pricing is None:
+        # Mock/demo/local models do not incur provider API costs.
+        if model.lower().startswith(("mock", "demo", "ollama")):
+            return 0.0
         return None
-    return (input_tokens * pricing["input"] + output_tokens * pricing["output"]) / 1_000_000
+
+    return (
+        input_tokens * pricing["input"]
+        + output_tokens * pricing["output"]
+    ) / 1_000_000
+
 
 
 def known_models() -> list[str]:
