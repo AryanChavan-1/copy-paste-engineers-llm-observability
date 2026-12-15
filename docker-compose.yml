@@ -12,14 +12,13 @@ services:
 
   demo-app:
     build:
-      context: ./demo
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: demo/Dockerfile
     mem_limit: 256m
     ports:
       - "8000:8000"
     environment:
       LLM_MODE: mock
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTLP_ENDPOINT: http://otel-lgtm:4317
     depends_on:
       - otel-lgtm
