@@ -1,9 +1,11 @@
 # Track 4 Challenge: Observability for AI (Agent + MCP + Customer Support LLM Stack)
 
 ## Context
+
 You are given a working AI-powered customer support assistant (`demo-app`) with a RAG knowledge base, prompt templates, a local MCP tool server, and an empty Grafana LGTM stack (`Grafana`, `Prometheus`, `Tempo`, `Loki`, `OpenTelemetry Collector`).
 
 Right now, you have zero visibility:
+
 - Only `/ask` emits a single minimal starter span.
 - `/rag` and `/agent` (covering retrieval, prompt construction, model inference, and MCP tool execution) have no cross-boundary tracing, Prometheus metrics, or Loki log correlation.
 - Grafana has no dashboards or alert rules.
@@ -31,5 +33,15 @@ AI coding tools are allowed, so we expect real engineering depth, clean telemetr
 5. **Grafana MCP (`mcp-grafana`) Setup & Live Mystery Fault Demo:**
    - Set up the official Grafana MCP server (`mcp-grafana`) connected to your local Grafana stack so an AI assistant can query live Prometheus, Loki, and Tempo telemetry during incident triage.
    - During judging, we will trigger a live fault scenario on your stack. You must detect it, drill down via Grafana + MCP, and explain the root cause from live traces, logs, and metrics.
+
+### Grafana MCP Setup
+
+Teams are expected to configure the official [Grafana MCP server (`mcp-grafana`)](https://github.com/grafana/mcp-grafana) to connect to their local Grafana instance.
+
+- **Grafana URL:** `http://localhost:3000`
+- **Prerequisite:** Start the local stack using `docker compose up --build`.
+- **Purpose:** Allow an AI assistant to query live Grafana data sources, including Prometheus, Loki, and Tempo, during incident investigation.
+
+Refer to the official `mcp-grafana` documentation for installation, authentication, and client configuration.
 
 > **Rule:** Running `docker compose up` on the unmodified starter repo without custom instrumentation, PII redaction, tail sampling, dashboards, alerts, and Grafana MCP triage will not qualify.

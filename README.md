@@ -1,186 +1,193 @@
-# LLM Observability & Cost Platform
+# LLM Observability Starter Kit
 
-This project is a practical observability stack for LLM applications that helps you monitor prompts, tool calls, latency, token usage, and cost in one place. It is designed for developers who want to understand and debug their AI workflows locally before scaling them to production.
+A lightweight, self-hosted observability starter kit for LLM applications. Monitor traces, model usage, latency, errors, and AI workflows locally using OpenTelemetry and Grafana.
+
+The project helps developers understand what happens inside their AI applications, troubleshoot issues, and explore LLM observability without depending on external monitoring platforms.
 
 ## The Problem
 
-Teams building AI features often fly blind once the app is live:
+Teams building AI applications often lack visibility into their systems:
 
-- **No visibility into spend.** AI API costs pile up silently until an unexpectedly large bill arrives, with no breakdown of which feature, team, or model caused it.
-- **No way to explain slow or wrong answers.** When an AI response is slow, wrong, or fails, there's no record of what the app actually asked the model, what it got back, or where time was spent.
-- **No shared dashboard for stakeholders.** Engineering, finance, and leadership have no common view of how AI features are performing or costing the business.
-- **Vendor lock-in and data exposure.** Off-the-shelf SaaS monitoring tools require sending prompts and data to a third party.
+- **Limited visibility:** It is difficult to understand what happens inside LLM calls, chains, and tool executions.
+- **Debugging challenges:** Slow responses, failed requests, and unexpected model behavior are difficult to investigate.
+- **Usage and cost tracking:** Developers need visibility into token usage and estimated model costs.
+- **Lack of centralized monitoring:** Teams need a shared place to inspect traces, metrics, and logs.
+- **Vendor dependency:** Teams may prefer to keep their observability data within their own infrastructure.
 
-## Outcomes You Can Achieve
+## Architecture
 
-| Outcome | What it means for the business |
-|---|---|
-| **Cost control** | See exactly how much every AI feature, route, and model costs — per hour, per day, per team — and catch runaway spend before the invoice does. |
-| **Faster troubleshooting** | When something breaks or feels slow, see the full trace of what happened, step by step, instead of guessing. |
-| **Reliability visibility** | Track error rates and latency trends over time, with alerts that fire automatically when something looks wrong. |
-| **Data stays in-house** | Runs entirely on your own infrastructure — no prompts, responses, or usage data sent to an external vendor. |
-| **Shared reporting** | One dashboard (Grafana) that engineers, product managers, and finance can all look at — no querying logs or writing code required. |
-
-## How It Works (Flow Architecture)
+The starter kit uses OpenTelemetry and the lightweight `grafana/otel-lgtm` stack.
 
 ```mermaid
 flowchart LR
-    A["🤖 Your AI App\n(LangChain / LangGraph)"] -->|"3-line SDK hook"| B["📡 Instrumentation SDK"]
-    B -->|"sends traces"| C["🛰️ OTel Collector"]
-    C -->|"writes"| D[("🗄️ ClickHouse\nTrace + Cost Store")]
-    D --> E["🔌 Query API\ncost · latency · usage · errors"]
-    D --> F["📊 Grafana Dashboards\n+ Alerts"]
-    E --> F
-    F --> G["👀 Engineers, PMs, Finance"]
-
-    style A fill:#5B8DEF,color:#fff
-    style B fill:#5B8DEF,color:#fff
-    style C fill:#8B6FE8,color:#fff
-    style D fill:#E8874A,color:#fff
-    style E fill:#3FAE7A,color:#fff
-    style F fill:#3FAE7A,color:#fff
-    style G fill:#666,color:#fff
+    A["AI Application<br/>LangChain / LangGraph"] --> B["Instrumentation SDK"]
+    B --> C["OTLP<br/>4317 / 4318"]
+    C --> D["Grafana OTel LGTM"]
+    D --> E["Grafana<br/>Dashboards and Exploration"]
+    F["Developers"] --> E
 ```
 
-**In plain terms:** every time your AI app talks to a model, a lightweight hook records what happened (in 3 lines of code). That record flows through a collector into a database, and shows up automatically in cost, latency, and error dashboards — no manual logging, no separate billing exports, no guesswork.
+The `grafana/otel-lgtm` container provides a local observability stack with Grafana, Tempo, Loki, Prometheus, and an OpenTelemetry Collector.
 
 ## Quick Start
 
-```bash
-# 1. Bring up the local stack (ClickHouse + OTel Collector + Grafana + Query API)
-docker compose up -d
+### Prerequisites
 
-# 2. Install Python deps
-uv sync
+- Docker Desktop
+- Python 3.11+
+- Git
 
-# 3. Simulate traffic (no API key required)
-uv run python demo/demo/simulate.py --spans 300 --routes 5
-
-# 4. Open Grafana
-open http://localhost:3000   # admin / admin
-```
-
-**Endpoints:**
-- **Grafana:** http://localhost:3000 (admin / admin)
-- **Query API:** http://localhost:8000/docs
-- **OTel Collector:** grpc=4317, http=4318
-- **ClickHouse HTTP:** http://localhost:8123
-
-## Why this project is useful
-
-This project shows how to build a self-hosted observability stack for LLM applications. It combines tracing, cost tracking, dashboards, and alerts in one local setup so you can demo production-style monitoring without relying on external SaaS tools.
-
-## Publish it on GitHub
-
-1. Create a new repository on GitHub.
-2. In the project folder, run:
+### 1. Clone the repository
 
 ```bash
-git init
-git add .
-git commit -m "Initial commit"
-git branch -M main
-git remote add origin https://github.com/<your-username>/<your-repo-name>.git
-git push -u origin main
+git clone https://github.com/grafanamumbai/llm-observability-starter.git
+cd llm-observability-starter
 ```
 
-3. Enable GitHub Actions by pushing the repository. The included workflow will run tests automatically.
+### 2. Configure environment variables
 
-## Demo script for others
+Copy `.env.example` to `.env` and configure the required values.
 
-A simple 5-minute demo flow:
+```bash
+cp .env.example .env
+```
 
-1. Start the stack with Docker.
-2. Generate sample traffic with the simulator.
-3. Open Grafana and show the dashboards.
-4. Explain the architecture: app -> collector -> ClickHouse -> API -> Grafana.
-5. Optionally show the interactive demo app with a real API key.
+### 3. Start the stack
 
-For a more detailed walkthrough, see [docs/demo-guide.md](docs/demo-guide.md).
+```bash
+docker compose up --build
+```
 
----
+This starts the local observability stack and demo application.
 
-## Instrumentation (3 lines)
+### 4. Open Grafana
+
+Visit:
+
+http://localhost:3000
+
+Use the default local credentials configured by the project.
+
+### 5. Explore the demo
+
+Use the demo application to generate LLM-related activity and inspect the resulting telemetry in Grafana.
+
+For a detailed walkthrough, see [docs/demo-guide.md](docs/demo-guide.md).
+
+## Instrumentation
+
+The SDK provides a callback handler for instrumenting LangChain applications.
+
+Example:
 
 ```python
 from llm_obs import configure, LlmObsCallbackHandler
 
-tracer = configure(service_name="my-app", otlp_endpoint="http://localhost:4317")
-handler = LlmObsCallbackHandler(tracer=tracer, route="/chat")
+tracer = configure(
+    service_name="my-app",
+    otlp_endpoint="http://localhost:4317",
+)
 
-answer = chain.invoke({"question": "..."}, config={"callbacks": [handler]})
+handler = LlmObsCallbackHandler(
+    tracer=tracer,
+    route="/chat",
+)
+
+answer = chain.invoke(
+    {"question": "What is LLM observability?"},
+    config={"callbacks": [handler]},
+)
 ```
 
-Every LLM call, chain step, and tool execution emits a span to ClickHouse via the OTel Collector.
-See [docs/instrumentation.md](docs/instrumentation.md) for the full guide.
+The handler captures telemetry from supported LLM, chain, and tool execution events.
 
----
+See [docs/instrumentation.md](docs/instrumentation.md) for setup instructions and examples.
 
-## Build Phases
+## Grafana MCP Setup
 
-| Phase | Status | Description |
-|-------|--------|-------------|
-| 0 | Done | Scaffold — repo layout, docker-compose, tooling config |
-| 1 | Done | Instrumentation SDK — LangChain/LangGraph callback handler, pricing table |
-| 2 | Done | Trace store + ingestion — ClickHouse schema, MV, OTel Collector wiring |
-| 3 | Done | Query API — cost/latency/usage/errors/overview endpoints, 28 tests |
-| 4 | Done | Grafana dashboards + alerts, provisioned as code |
-| 5 | Done | Demo app, RAG demo, traffic simulator, instrumentation docs |
+This project supports integration with the Grafana MCP server (`mcp-grafana`) so AI assistants and MCP-compatible clients can interact with Grafana.
 
----
+Teams are expected to configure `mcp-grafana` to connect to their local Grafana instance:
 
-## Technical Architecture (detailed)
-
-```
-LangChain app
-    │  LlmObsCallbackHandler (sdk/)
-    ▼
-OTel Collector (4317/4318)
-    │  clickhouse exporter
-    ▼
-ClickHouse
-  ├── otel_traces       raw OTel spans
-  ├── llm_spans_mv      materialized view (filter + cast)
-  ├── llm_spans         typed LLM span table (cost, latency, tokens)
-  └── model_pricing     cost per 1M tokens per model
-    │
-    ├── Query API (8000)   FastAPI — /v1/cost, /v1/latency, /v1/usage, /v1/errors, /v1/overview
-    └── Grafana (3000)     overview dashboard + alerts dashboard
+```text
+http://localhost:3000
 ```
 
----
+Make sure the Grafana stack is running before configuring the MCP server. Follow the official [Grafana MCP documentation](https://github.com/grafana/mcp-grafana) for installation, authentication, and client configuration.
 
-## Layout
+## Configuration
 
+Environment variables and local configuration are documented in `.env.example`.
+
+The OpenTelemetry endpoints exposed by the local stack are:
+
+| Component        | Endpoint                |
+| ---------------- | ----------------------- |
+| Grafana          | `http://localhost:3000` |
+| OTLP gRPC        | `localhost:4317`        |
+| OTLP HTTP        | `http://localhost:4318` |
+| Demo application | `http://localhost:8000` |
+
+## Project Structure
+
+```text
+llm-observability-starter/
+│
+├── sdk/
+│   ├── llm_obs/
+│   │   ├── handler.py
+│   │   ├── pricing.py
+│   │   ├── tracer.py
+│   │   └── attributes.py
+│   └── tests/
+│
+├── demo/
+│   └── demo/
+│       ├── server.py
+│       └── mcp_tools.py
+│
+├── dashboards/
+│   └── provisioning/
+│
+├── docs/
+│   ├── demo-guide.md
+│   └── instrumentation.md
+│
+├── docker-compose.yml
+├── .env.example
+├── PROBLEM_STATEMENT.md
+└── README.md
 ```
-sdk/           instrumentation SDK (llm-obs-sdk)
-  llm_obs/
-    handler.py   LlmObsCallbackHandler
-    pricing.py   22-model cost table
-    tracer.py    configure() — BatchSpanProcessor + OTLP export
-    attributes.py  OTel attribute constants
-
-query_api/     FastAPI aggregation service
-  app/
-    routers/   cost, latency, usage, errors, overview
-
-demo/          demo apps and traffic simulator
-  demo/
-    app.py       LangChain demo (needs OPENAI_API_KEY)
-    rag_demo.py  RAG demo with context capture
-    simulate.py  offline traffic simulator (no API key needed)
-
-dashboards/    Grafana provisioning (datasources + JSON dashboards)
-docker/        OTel Collector config, ClickHouse init SQL
-docs/          instrumentation guide
-```
-
----
 
 ## Running Tests
 
+Install the project dependencies:
+
 ```bash
-uv run pytest               # all 52 tests
-uv run pytest sdk/          # SDK tests only (24)
-uv run pytest query_api/    # Query API tests (28)
+uv sync
 ```
+
+Run the test suite:
+
+```bash
+uv run pytest
+```
+
+## Problem Statement
+
+For the project's goals, expected functionality, and contribution context, see [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md).
+
+## Contributing
+
+Contributions are welcome. Please open an issue to discuss substantial changes before submitting a pull request.
+
+When contributing:
+
+1. Create a separate branch for your changes.
+2. Keep changes focused on the relevant task.
+3. Run the relevant tests.
+4. Submit a pull request with a clear summary of the changes.
+
+## License
+
+See the repository for license information.
