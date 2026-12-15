@@ -20,7 +20,7 @@ The starter kit uses OpenTelemetry and the lightweight `grafana/otel-lgtm` stack
 
 ```mermaid
 flowchart LR
-    A["AI Application<br/>LangChain / LangGraph"] --> B["Instrumentation SDK"]
+    A["FastAPI Support AI<br/>/ask · /rag · /agent · MCP"] --> B["OpenTelemetry + llm_obs SDK"]
     B --> C["OTLP<br/>4317 / 4318"]
     C --> D["Grafana OTel LGTM"]
     D --> E["Grafana<br/>Dashboards and Exploration"]
@@ -44,9 +44,9 @@ git clone https://github.com/grafanamumbai/llm-observability-starter.git
 cd llm-observability-starter
 ```
 
-### 2. Configure environment variables
+### 2. Configure environment variables (optional)
 
-Copy `.env.example` to `.env` and configure the required values.
+`LLM_MODE=mock` is enabled by default so no OpenAI API key is required. Optionally copy `.env.example`:
 
 ```bash
 cp .env.example .env
@@ -55,24 +55,20 @@ cp .env.example .env
 ### 3. Start the stack
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-This starts the local observability stack and demo application.
+*(If local Docker hits a TLS proxy during build, run `DOCKER_BUILDKIT=0 docker compose build`.)*
 
-### 4. Open Grafana
+This starts the lightweight `grafana/otel-lgtm` stack and the offline `demo-app` (`http://localhost:8000`).
 
-Visit:
+### 4. Generate traffic & explore Grafana
 
-http://localhost:3000
+```bash
+uv run python demo/demo/traffic.py --requests 100 --interval 0.2
+```
 
-Use the default local credentials configured by the project.
-
-### 5. Explore the demo
-
-Use the demo application to generate LLM-related activity and inspect the resulting telemetry in Grafana.
-
-For a detailed walkthrough, see [docs/demo-guide.md](docs/demo-guide.md).
+Open Grafana at **http://localhost:3000** (`admin` / `admin`) or Swagger API docs at **http://localhost:8000/docs**. For a detailed walkthrough, see [docs/demo-guide.md](docs/demo-guide.md).
 
 ## Instrumentation
 
@@ -144,7 +140,8 @@ llm-observability-starter/
 ├── demo/
 │   └── demo/
 │       ├── server.py
-│       └── mcp_tools.py
+│       ├── mcp_tools.py
+│       └── traffic.py
 │
 ├── dashboards/
 │   └── provisioning/
@@ -177,16 +174,10 @@ uv run pytest
 
 For the project's goals, expected functionality, and contribution context, see [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md).
 
-## Contributing
+## Ground Rules for Participants
 
-Contributions are welcome. Please open an issue to discuss substantial changes before submitting a pull request.
-
-When contributing:
-
-1. Create a separate branch for your changes.
-2. Keep changes focused on the relevant task.
-3. Run the relevant tests.
-4. Submit a pull request with a clear summary of the changes.
+- **Work locally or in your own private copy/fork.** Do **not** push finished dashboards, instrumentation solutions, or pull requests back to this starter repository.
+- Review [PROBLEM_STATEMENT.md](PROBLEM_STATEMENT.md) for mandatory Track 4 deliverables and judging criteria.
 
 ## License
 

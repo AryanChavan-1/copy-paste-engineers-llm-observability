@@ -194,13 +194,13 @@ Start the local stack:
 docker compose up --build
 ```
 
-Generate synthetic traffic when using the traffic simulator:
+Generate mixed offline traffic (no API key required when `LLM_MODE=mock`):
 
 ```bash
-uv run python demo/demo/simulate.py --spans 500 --routes 5
+uv run python demo/demo/traffic.py --requests 100 --interval 0.2
 ```
 
-For interactive demo functionality, configure the required API keys in your environment.
+Or hit `/ask`, `/rag`, and `/agent` directly via Swagger UI at **http://localhost:8000/docs**.
 
 Then open Grafana:
 

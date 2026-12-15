@@ -45,15 +45,13 @@ Grafana provides the interface for exploring telemetry and visualizing applicati
 
 ## 5. Generate sample traffic
 
-Use the demo application to generate LLM-related activity.
-
-You can also use the traffic simulator if it is available in your checkout:
+Generate mixed traffic (`/ask`, `/rag`, `/agent`) using the traffic simulator:
 
 ```bash
-uv run python demo/demo/simulate.py --spans 300 --routes 5
+uv run python demo/demo/traffic.py --requests 100 --interval 0.2
 ```
 
-The simulator generates synthetic telemetry without requiring an external LLM API key.
+The simulator runs cleanly in `LLM_MODE=mock` without requiring an external LLM API key.
 
 ## 6. Explore observability data
 
