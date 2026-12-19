@@ -114,6 +114,12 @@ processors:
           min_value: 2
           max_value: 100
 
+      - name: keep-ticket-mutations
+        type: string_attribute
+        string_attribute:
+          key: mcp.tool.name
+          values: ["create_ticket"]
+
       - name: keep-high-cost-tokens
         type: numeric_attribute
         numeric_attribute:

@@ -104,7 +104,7 @@ def main() -> int:
         f"Please create a ticket to escalate billing for {CANARY_EMAIL} phone {CANARY_PHONE} PAN {CANARY_PAN} key {CANARY_KEY}",
         extra={"customer_email": CANARY_EMAIL, "issue": f"Duplicate charge PAN {CANARY_PAN}"},
     )
-    # Chaos scenarios
+    # Chaos scenarios (2 calls each so Prometheus increase() counters see 1->2 reliably)
     for profile, ep, q in [
         ("slow_rag", "/rag", "How long does billing take?"),
         ("poor_retrieval", "/rag", "Random off-topic query"),
@@ -114,12 +114,14 @@ def main() -> int:
         ("v2_regression", "/rag", "Explain refund policy"),
     ]:
         set_chaos(profile)
-        r = post_sample(ep, q)
-        print(f"  - chaos={profile:16s} {ep:6s} -> HTTP {r.status_code}")
+        for _ in range(2):
+            r = post_sample(ep, q)
+            time.sleep(1.1)
+        print(f"  - chaos={profile:16s} {ep:6s} -> HTTP {r.status_code} (x2)")
     set_chaos(None)
 
-    print("  Waiting 9s for batch export, tail_sampling decision_wait (5s), and alert eval...")
-    time.sleep(9)
+    print("  Waiting 12s for batch export, tail_sampling decision_wait (5s), and alert eval...")
+    time.sleep(12)
 
     results = []
 

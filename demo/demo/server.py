@@ -608,7 +608,10 @@ app = FastAPI(
 
 @app.middleware("http")
 async def w3c_traceparent_middleware(request: Request, call_next):
-    """Extract inbound W3C traceparent so /mcp/tools/* joins caller's Tempo trace."""
+    """Extract inbound W3C traceparent only if FastAPI native tracing didn't already set a valid span."""
+    current = trace.get_current_span()
+    if current and current.get_span_context().is_valid:
+        return await call_next(request)
     carrier = {k.lower(): v for k, v in request.headers.items()}
     ctx = propagate.extract(carrier)
     token = otel_context.attach(ctx)
