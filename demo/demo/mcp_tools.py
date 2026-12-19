@@ -1,16 +1,23 @@
-
 """Local MCP-style tools for the Customer Support demo.
 
-These endpoints simulate a separate tool service. The agent will call
-them over HTTP so attendees can implement traceparent propagation.
+Each endpoint extracts inbound W3C traceparent headers (via FastAPI middleware)
+and records a SERVER span with PII-safe attributes so the entire request renders
+as one connected Tempo trace waterfall.
 """
+
+import logging
 import uuid
 from typing import Any
 
 from fastapi import APIRouter
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, Field
 
+from .telemetry import emit_audit_log, get_metrics, redact_pii
+
 router = APIRouter(prefix="/mcp/tools", tags=["MCP Tools"])
+tracer = trace.get_tracer("customer-support-mcp-tools")
 
 
 # -------------------------------------------------------------------
@@ -65,6 +72,7 @@ PRICING = {
     },
 }
 
+
 class PolicyRequest(BaseModel):
     topic: str = Field(min_length=1)
 
@@ -82,41 +90,110 @@ class TicketRequest(BaseModel):
 @router.post("/lookup_policy")
 async def lookup_policy(request: PolicyRequest) -> dict[str, Any]:
     """Look up a Customer Support policy."""
-    topic = request.topic.lower().strip()
+    safe_topic, redacted_types = redact_pii(request.topic)
+    with tracer.start_as_current_span("mcp.tool.lookup_policy", kind=SpanKind.SERVER) as span:
+        span.set_attribute("mcp.tool.name", "lookup_policy")
+        span.set_attribute("mcp.topic", safe_topic[:120])
+        span.set_attribute("pii.redacted", bool(redacted_types))
 
-    for key, policy in POLICIES.items():
-        if key in topic or topic in key:
-            return {"found": True, **policy}
+        topic = request.topic.lower().strip()
+        for key, policy in POLICIES.items():
+            if key in topic or topic in key:
+                span.set_attribute("mcp.result.found", True)
+                span.set_attribute("mcp.policy.key", key)
+                emit_audit_log(
+                    "mcp_tool_executed",
+                    tool_name="lookup_policy",
+                    found=True,
+                    topic=safe_topic[:120],
+                    pii_redacted=bool(redacted_types),
+                )
+                return {"found": True, **policy}
 
-    return {
-        "found": False,
-        "message": "No matching policy was found.",
-    }
+        span.set_attribute("mcp.result.found", False)
+        emit_audit_log(
+            "mcp_tool_executed",
+            level=logging.WARNING,
+            tool_name="lookup_policy",
+            found=False,
+            topic=safe_topic[:120],
+            pii_redacted=bool(redacted_types),
+        )
+        return {
+            "found": False,
+            "message": "No matching policy was found.",
+        }
 
 
 @router.post("/lookup_pricing")
 async def lookup_pricing(request: PricingRequest) -> dict[str, Any]:
     """Look up a subscription plan."""
-    tier = request.tier.lower().strip()
-    pricing = PRICING.get(tier)
+    with tracer.start_as_current_span("mcp.tool.lookup_pricing", kind=SpanKind.SERVER) as span:
+        tier = request.tier.lower().strip()
+        span.set_attribute("mcp.tool.name", "lookup_pricing")
+        span.set_attribute("mcp.pricing.tier", tier)
 
-    if not pricing:
-        return {
-            "found": False,
-            "message": "Pricing tier not found.",
-            "available_tiers": list(PRICING.keys()),
-        }
+        pricing = PRICING.get(tier)
+        if not pricing:
+            span.set_attribute("mcp.result.found", False)
+            emit_audit_log(
+                "mcp_tool_executed",
+                level=logging.WARNING,
+                tool_name="lookup_pricing",
+                found=False,
+                tier=tier,
+            )
+            return {
+                "found": False,
+                "message": "Pricing tier not found.",
+                "available_tiers": list(PRICING.keys()),
+            }
 
-    return {"found": True, **pricing}
+        span.set_attribute("mcp.result.found", True)
+        emit_audit_log(
+            "mcp_tool_executed",
+            tool_name="lookup_pricing",
+            found=True,
+            tier=tier,
+        )
+        return {"found": True, **pricing}
 
 
 @router.post("/create_ticket")
 async def create_ticket(request: TicketRequest) -> dict[str, Any]:
     """Create a simulated support ticket."""
+    safe_issue, issue_pii = redact_pii(request.issue)
+    _, email_pii = redact_pii(request.customer_email)
+    pii_found = list(set(issue_pii + email_pii))
+
+    if pii_found:
+        m = get_metrics()
+        for pii_type in pii_found:
+            m.pii_redactions.add(1, {"pii.type": pii_type})
+
+    ticket_id = f"TKT-{uuid.uuid4().hex[:8].upper()}"
+    with tracer.start_as_current_span("mcp.tool.create_ticket", kind=SpanKind.SERVER) as span:
+        span.set_attribute("mcp.tool.name", "create_ticket")
+        span.set_attribute("mcp.ticket.id", ticket_id)
+        span.set_attribute("mcp.ticket.priority", request.priority)
+        span.set_attribute("mcp.ticket.issue", safe_issue[:120])
+        span.set_attribute("pii.redacted", bool(pii_found))
+        # Never attach raw customer_email to span attributes!
+        span.set_attribute("customer.email", "[REDACTED_EMAIL]")
+
+        emit_audit_log(
+            "mcp_tool_executed",
+            tool_name="create_ticket",
+            ticket_id=ticket_id,
+            priority=request.priority,
+            issue=safe_issue[:120],
+            customer_email="[REDACTED_EMAIL]",
+            pii_redacted=True,
+        )
 
     return {
         "created": True,
-        "ticket_id": f"TKT-{uuid.uuid4().hex[:8].upper()}",
+        "ticket_id": ticket_id,
         "customer_email": request.customer_email,
         "issue": request.issue,
         "priority": request.priority,

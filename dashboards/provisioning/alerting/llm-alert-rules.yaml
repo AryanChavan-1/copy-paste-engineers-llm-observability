@@ -1,0 +1,300 @@
+apiVersion: 1
+
+# Noise-guarded Grafana Unified Alerting rules for Track 4 (Copy Paste Engineers)
+# Note: evaluation interval MUST be a multiple of 10s (Grafana scheduler tick).
+
+groups:
+  - orgId: 1
+    name: track4-llm-observability-alerts
+    folder: LLM Observability
+    interval: 10s
+    rules:
+      # 1. Hard Failure / 429 Rate Limit Burst (noise-guarded: min traffic > 2 reqs in 5m)
+      - uid: track4-429-burst
+        title: LLM 429 / Hard Failure Burst
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                (sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~"429|5.."}[5m]))
+                / clamp_min(sum(increase(http_server_request_duration_seconds_count[5m])), 1)) * 100
+                and sum(increase(http_server_request_duration_seconds_count[5m])) >= 2
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [5], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "HTTP 429 / 5xx error burst detected (>5% of requests)"
+          description: "Inspect Tempo error traces and Loki logs filtered by status_code=429."
+          dashboardUrl: "http://localhost:3000/d/copy-paste-engineers-track4"
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{status=error}"}]}'
+          lokiExplore: 'http://localhost:3000/explore?left={"datasource":"loki","queries":[{"expr":"{service_name=\"customer-support-demo\"} |= \"429\""}]}'
+        labels:
+          severity: critical
+          team: copy-paste-engineers
+
+      # 2. Silent HTTP 200 Failure (empty answer)
+      - uid: track4-silent-empty-answer
+        title: Silent HTTP 200 Failure (Empty Answer)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                sum by (http_route, prompt_version) (increase(gen_ai_quality_failure_total{reason="empty_answer"}[5m]))
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: max
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Silent HTTP 200 empty answer on {{ $labels.http_route }} ({{ $labels.prompt_version }})"
+          description: "API returned HTTP 200 with an empty LLM completion."
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{span.llm.quality.issues=~\"empty_answer\"}"}]}'
+          lokiExplore: 'http://localhost:3000/explore?left={"datasource":"loki","queries":[{"expr":"{service_name=\"customer-support-demo\"} |= \"empty_answer\""}]}'
+        labels:
+          severity: critical
+          team: copy-paste-engineers
+
+      # 3. Poor RAG Retrieval Quality
+      - uid: track4-poor-retrieval
+        title: Poor RAG Retrieval Quality Detected
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                sum by (http_route) (increase(gen_ai_quality_failure_total{reason="poor_retrieval"}[5m]))
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: max
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Poor or empty RAG retrieval detected on {{ $labels.http_route }}"
+          description: "Off-topic or zero docs returned from knowledge base."
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{span.rag.retrieval.quality=\"poor\"}"}]}'
+          lokiExplore: 'http://localhost:3000/explore?left={"datasource":"loki","queries":[{"expr":"{service_name=\"customer-support-demo\"} |= \"poor_retrieval\""}]}'
+        labels:
+          severity: warning
+          team: copy-paste-engineers
+
+      # 4. Runaway MCP Tool Retry Loop
+      - uid: track4-mcp-retry-loop
+        title: Runaway MCP Tool Retry Loop
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: sum by (mcp_tool_name) (increase(mcp_tool_retries_total[5m]))
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: max
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [1], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "MCP retry loop detected on tool {{ $labels.mcp_tool_name }}"
+          description: "Multiple redundant outbound MCP HTTP calls executed for one /agent request."
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{span.mcp.retry.loop=true}"}]}'
+          lokiExplore: 'http://localhost:3000/explore?left={"datasource":"loki","queries":[{"expr":"{service_name=\"customer-support-demo\"} |= \"mcp_retry_loop\""}]}'
+        labels:
+          severity: warning
+          team: copy-paste-engineers
+
+      # 5. v2 Prompt Regression (Quality OR Cost/TTFT spike)
+      - uid: track4-v2-prompt-regression
+        title: v2 Prompt Regression Detected
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                sum(increase(gen_ai_quality_failure_total{prompt_version="v2", reason="v2_generic_regression"}[5m]))
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "v2 prompt regression detected (3x tokens/TTFT + generic fallback answer)"
+          description: "Compare v1 vs v2 panels on the Track 4 dashboard."
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{span.prompt.version=\"v2\"}"}]}'
+          lokiExplore: 'http://localhost:3000/explore?left={"datasource":"loki","queries":[{"expr":"{service_name=\"customer-support-demo\"} |= \"v2_generic_regression\""}]}'
+        labels:
+          severity: critical
+          team: copy-paste-engineers
+
+      # 6. Slow RAG / P95 Latency SLO Breach (noise-guarded: min 3 reqs in 5m)
+      - uid: track4-p95-latency-slo
+        title: Slow RAG / P95 Latency SLO Breach (> 1.5s)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket[5m])))
+                and on (http_route) sum by (http_route) (increase(http_server_request_duration_seconds_count[5m])) >= 3
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              reducer: max
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [1.5], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "P95 latency breached 1.5s SLO on {{ $labels.http_route }}"
+          description: "Likely caused by slow_rag retrieval or v2 prompt regression."
+          tempoExplore: 'http://localhost:3000/explore?left={"datasource":"tempo","queries":[{"query":"{duration>1s}"}]}'
+        labels:
+          severity: warning
+          team: copy-paste-engineers

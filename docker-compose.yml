@@ -1,14 +1,19 @@
 services:
   otel-lgtm:
     image: grafana/otel-lgtm:latest
-    mem_limit: 1g
+    mem_limit: 1536m
     ports:
       - "3000:3000"
       - "4317:4317"
       - "4318:4318"
+      - "9090:9090"
+      - "3100:3100"
+      - "3200:3200"
     volumes:
       - ./docker/otel-lgtm/otelcol-config.yaml:/otel-lgtm/otelcol-config.yaml
       - ./dashboards/provisioning/datasources:/otel-lgtm/grafana/conf/provisioning/datasources
+      - ./dashboards/provisioning/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards
+      - ./dashboards/provisioning/alerting:/otel-lgtm/grafana/conf/provisioning/alerting
 
   demo-app:
     build:
@@ -19,6 +24,8 @@ services:
       - "8000:8000"
     environment:
       LLM_MODE: mock
+      LLM_OBS_SERVICE_NAME: customer-support-demo
       OTLP_ENDPOINT: http://otel-lgtm:4317
+      USD_TO_INR_RATE: "84.0"
     depends_on:
       - otel-lgtm

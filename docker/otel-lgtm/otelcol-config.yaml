@@ -13,7 +13,7 @@ receivers:
     config:
       scrape_configs:
         - job_name: "opentelemetry-collector"
-          scrape_interval: 1s
+          scrape_interval: 5s
           static_configs:
             - targets: ["127.0.0.1:8888"]
 
@@ -23,15 +23,110 @@ extensions:
     path: "/ready"
 
 processors:
+  # ---------------------------------------------------------------------------
+  # 1. Drop noisy health/readiness spans before sampling or storage
+  # ---------------------------------------------------------------------------
+  filter/drop_noise:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "/health"'
+        - 'attributes["url.path"] == "/health"'
+        - 'name == "GET /health"'
+
+  # ---------------------------------------------------------------------------
+  # 2. Defense-in-depth PII Redaction (emails, Indian/std phones, PAN IDs, API keys)
+  #    Runs on BOTH traces (before Tempo) and logs (before Loki)!
+  # ---------------------------------------------------------------------------
+  transform/pii_redact:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          # Delete any accidental raw PII / unbounded user attribute keys
+          - delete_key(attributes, "email")
+          - delete_key(attributes, "customer.email")
+          - delete_key(attributes, "customer_email")
+          - delete_key(attributes, "phone")
+          - delete_key(attributes, "pan")
+          - delete_key(attributes, "user_id")
+          - delete_key(attributes, "session_id")
+          # Redact inline PII from remaining string attributes (e.g. rag.query, prompt.preview, mcp.topic)
+          - replace_all_patterns(attributes, "value", "sk-[A-Za-z0-9_-]{16,}", "[REDACTED_API_KEY]")
+          - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[REDACTED_EMAIL]")
+          - replace_all_patterns(attributes, "value", "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[REDACTED_PAN]")
+          - replace_all_patterns(attributes, "value", "(\\+91[-\\s]?[6-9][0-9]{9}|(\\+[0-9]{1,3}[-.\\s]?)?\\(?[0-9]{3}\\)?[-.\\s][0-9]{3}[-.\\s][0-9]{4}|\\b[6-9][0-9]{9}\\b)", "[REDACTED_PHONE]")
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "sk-[A-Za-z0-9_-]{16,}", "[REDACTED_API_KEY]")
+          - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[REDACTED_EMAIL]")
+          - replace_pattern(body, "\\b[A-Z]{5}[0-9]{4}[A-Z]\\b", "[REDACTED_PAN]")
+          - replace_pattern(body, "(\\+91[-\\s]?[6-9][0-9]{9}|(\\+[0-9]{1,3}[-.\\s]?)?\\(?[0-9]{3}\\)?[-.\\s][0-9]{3}[-.\\s][0-9]{4}|\\b[6-9][0-9]{9}\\b)", "[REDACTED_PHONE]")
+          - delete_key(attributes, "email")
+          - delete_key(attributes, "customer_email")
+          - delete_key(attributes, "phone")
+          - delete_key(attributes, "pan")
+    metric_statements:
+      - context: datapoint
+        statements:
+          # Cardinality guardrail: strip unbounded labels if any emitter ever sends them
+          - delete_key(attributes, "user_id")
+          - delete_key(attributes, "session_id")
+          - delete_key(attributes, "prompt")
+          - delete_key(attributes, "question")
+          - delete_key(attributes, "email")
+          - delete_key(attributes, "phone")
+          - delete_key(attributes, "pan")
+          - delete_key(attributes, "trace_id")
+
+  # ---------------------------------------------------------------------------
+  # 3. Quality-Aware Tail Sampling
+  #    Retains 100% of: errors/429, slow RAG (>800ms), silent HTTP 200 failures,
+  #    poor retrieval, v2 regressions, high-token traces, and MCP retry loops.
+  #    Routine healthy v1 baseline traces are sampled at 20% (cuts ~80% noise!).
+  # ---------------------------------------------------------------------------
+  tail_sampling:
+    decision_wait: 5s
+    num_traces: 50000
+    expected_new_traces_per_sec: 50
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+
+      - name: keep-slow-latency
+        type: latency
+        latency:
+          threshold_ms: 800
+
+      - name: keep-quality-and-regression-issues
+        type: string_attribute
+        string_attribute:
+          key: llm.sample.keep
+          values: ["true"]
+
+      - name: keep-mcp-retry-loops
+        type: numeric_attribute
+        numeric_attribute:
+          key: mcp.retry.count
+          min_value: 2
+          max_value: 100
+
+      - name: keep-high-cost-tokens
+        type: numeric_attribute
+        numeric_attribute:
+          key: gen_ai.usage.total_tokens
+          min_value: 150
+          max_value: 1000000
+
+      - name: sample-healthy-baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 20
+
   batch:
-
-  # ATTENDEE TODO:
-  # Add a tail_sampling processor here.
-  # Experiment with sampling policies to retain important traces.
-
-  # ATTENDEE TODO:
-  # Add PII redaction processors here.
-  # Protect sensitive information in trace and log attributes.
 
 exporters:
   otlp_http/metrics:
@@ -54,37 +149,31 @@ exporters:
     tls:
       insecure: true
 
-  debug/metrics:
-    verbosity: detailed
-
-  debug/traces:
-    verbosity: detailed
-
-  debug/logs:
-    verbosity: detailed
-
 service:
   extensions: [health_check]
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
   pipelines:
-    # ATTENDEE TODO:
-    # Experiment with tail-based sampling by adding your
-    # tail_sampling processor before batch.
     traces:
       receivers: [otlp]
-      processors: [batch]
+      processors: [filter/drop_noise, transform/pii_redact, tail_sampling, batch]
       exporters: [otlp_http/traces]
 
     metrics:
       receivers: [otlp, prometheus/collector]
-      processors: [batch]
+      processors: [transform/pii_redact, batch]
       exporters: [otlp_http/metrics]
 
-    # ATTENDEE TODO:
-    # Add a PII redaction processor before batch.
-    # Consider sensitive fields such as email, phone and PAN.
     logs:
       receivers: [otlp]
-      processors: [batch]
+      processors: [transform/pii_redact, batch]
       exporters: [otlp_http/logs]
 
     profiles:
