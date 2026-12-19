@@ -386,7 +386,7 @@
       }
     ]
   },
-  "time": { "from": "now-15m", "to": "now" },
+  "time": { "from": "now-1h", "to": "now" },
   "timezone": "browser",
   "title": "Copy Paste Engineers — Track 4: LLM & MCP Observability",
   "uid": "copy-paste-engineers-track4",

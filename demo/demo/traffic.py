@@ -8,16 +8,14 @@ import uuid
 
 import httpx
 
+try:
+    from .datasets import load_traffic_questions
+except ImportError:
+    from datasets import load_traffic_questions
+
 BASE_URL = "http://127.0.0.1:8000"
 
-QUESTIONS = [
-    "Can I get a refund for my recent purchase?",
-    "How long does a billing issue take to resolve?",
-    "What is included in the Pro pricing plan?",
-    "I need help escalating my support ticket.",
-    "Why was I charged twice this month?",
-    "Can you explain your refund policy?",
-]
+QUESTIONS = list(dict.fromkeys(load_traffic_questions()))
 
 CHAOS_PROFILES = [
     "slow_rag",

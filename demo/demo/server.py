@@ -14,6 +14,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, Field
 
+from .datasets import load_knowledge_base
 from .mcp_tools import router as mcp_router
 from .telemetry import (
     emit_audit_log,
@@ -39,47 +40,10 @@ tracer = trace.get_tracer(SERVICE_NAME)
 
 
 # ---------------------------------------------------------
-# Customer Support Knowledge Base
+# Customer Support Knowledge Base (Core + Real HF/Kaggle Datasets)
 # ---------------------------------------------------------
 
-KNOWLEDGE_BASE = [
-    {
-        "id": "refund-policy",
-        "title": "Refund Policy",
-        "content": (
-            "Customers can request a refund within 30 days of purchase. "
-            "Refund requests must include the order ID. Approved refunds "
-            "are returned to the original payment method within 5-7 business days."
-        ),
-    },
-    {
-        "id": "billing-sla",
-        "title": "Billing Support SLA",
-        "content": (
-            "Billing queries receive an initial response within 24 business "
-            "hours. Duplicate charges and failed payments are treated as "
-            "high-priority billing incidents."
-        ),
-    },
-    {
-        "id": "pricing-tiers",
-        "title": "Pricing Tiers",
-        "content": (
-            "Basic costs $19 per month and includes 1 user. Pro costs "
-            "$49 per month and includes 5 users. Enterprise pricing is "
-            "custom and includes dedicated support."
-        ),
-    },
-    {
-        "id": "ticket-escalation",
-        "title": "Ticket Escalation",
-        "content": (
-            "Customers can request escalation when an issue remains "
-            "unresolved after the initial support response. Critical "
-            "account access and payment issues should be marked urgent."
-        ),
-    },
-]
+KNOWLEDGE_BASE, DATASET_STATS = load_knowledge_base()
 
 
 # ---------------------------------------------------------
@@ -342,6 +306,11 @@ async def retrieve(question: str, route: str = "/ask") -> list[dict[str, str]]:
         quality = "good" if docs else "empty"
 
         elapsed = time.perf_counter() - start
+        span.set_attribute("rag.kb_size", len(KNOWLEDGE_BASE))
+        span.set_attribute(
+            "rag.kb_sources",
+            ",".join(sorted({d.get("source", "core_policy") for d in docs})) or "none",
+        )
         span.set_attribute("rag.docs_retrieved", len(docs))
         span.set_attribute("rag.retrieval.quality", quality)
         span.set_attribute("rag.top_score", round(top_score, 4))
@@ -446,10 +415,15 @@ async def infer(
                     "access issues should be marked urgent."
                 )
             else:
-                answer = (
-                    "I could not find enough information in the customer "
-                    "support knowledge base to answer that question."
-                )
+                # Extract the real retrieved FAQ / dataset answer from prompt Context
+                ctx_match = re.search(r"Context:\n([^\n]+)", prompt)
+                if ctx_match and ": " in ctx_match.group(1):
+                    answer = ctx_match.group(1).split(": ", 1)[1].strip()
+                else:
+                    answer = (
+                        "I could not find enough information in the customer "
+                        "support knowledge base to answer that question."
+                    )
 
             simulated_ttft_ms = 120.0 if prompt_version == "v1" else 360.0
             await asyncio.sleep(simulated_ttft_ms / 1000)
@@ -635,6 +609,18 @@ async def health():
         "status": "healthy",
         "llm_mode": LLM_MODE,
         "chaos_profile": ACTIVE_CHAOS_PROFILE,
+        "datasets": DATASET_STATS,
+    }
+
+
+@app.get("/admin/datasets")
+async def datasets_info():
+    """Inspect real-world datasets loaded into the RAG knowledge base."""
+    return {
+        **DATASET_STATS,
+        "huggingface_source": "MakTek/Customer_support_faqs_dataset",
+        "kaggle_source": "shiyalkishan01/indian-e-commerce-sales-and-customer-analytics",
+        "kaggle_drop_in_path": "demo/demo/data/*.csv",
     }
 
 
